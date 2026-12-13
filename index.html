@@ -588,6 +588,29 @@ canvas {
     background: #eee;
 }
 
+
+/* ==================================================
+   保有株・資産管理
+================================================== */
+.asset-summary { display:flex; flex-wrap:wrap; gap:8px 18px; padding:10px 12px; margin:8px 0 12px; background:#fff; border-radius:10px; font-size:13px; }
+.asset-summary strong { font-size:16px; }
+.holding-controls { display:inline-flex; align-items:center; gap:4px; margin-left:6px; flex-shrink:0; }
+.holding-controls button { width:25px; height:25px; border:1px solid #ccc; border-radius:6px; background:#fff; font-size:16px; line-height:1; padding:0; cursor:pointer; }
+.holding-controls button:disabled { opacity:.35; cursor:default; }
+.holding-count { min-width:18px; text-align:center; font-weight:700; font-size:12px; }
+.stock-row { flex-wrap:wrap; }
+.portfolio-card .chart-container { height:260px; }
+.portfolio-period { display:flex; gap:7px; margin:8px 0 12px; }
+.portfolio-period button { flex:1; border:1px solid #ccc; background:#fff; border-radius:7px; padding:7px 4px; font-size:12px; }
+.portfolio-period button.active { background:#222; color:#fff; border-color:#222; }
+.portfolio-note { color:#777; font-size:11px; line-height:1.6; margin-top:8px; }
+.profit-row { display:flex; align-items:center; gap:4px; padding:9px 0; border-bottom:1px solid #eee; font-size:13px; }
+.profit-rank { width:22px; color:#777; flex-shrink:0; }
+.profit-name { flex:1; min-width:0; }
+.profit-value { font-weight:bold; white-space:nowrap; }
+.trade-history { font-size:12px; color:#666; max-height:180px; overflow:auto; }
+@media(max-width:500px){ .holding-controls { gap:2px; margin-left:3px; } .holding-controls button { width:23px; height:23px; } .stock-name { flex-basis:calc(100% - 90px); } }
+
 /* ==================================================
    スマホ
 ================================================== */
@@ -675,6 +698,8 @@ canvas {
         id="updated">
         読み込み中...
     </div>
+
+    <div id="assetSummary" class="asset-summary">保有資産を読み込み中...</div>
 
     <div
         class="period-bar"
@@ -817,6 +842,27 @@ canvas {
 
 </div>
 
+<div class="card portfolio-card">
+    <h2>保有銘柄のパフォーマンス</h2>
+    <div class="portfolio-period" id="portfolioPeriod">
+        <button data-period="1m" class="active">1か月</button>
+        <button data-period="6m">半年</button>
+        <button data-period="5y">5年</button>
+    </div>
+    <div class="chart-container"><canvas id="portfolioChart"></canvas></div>
+    <div class="portfolio-note">初回購入時を100%として表示。○は買い増し、×は売却。保有銘柄がない期間は表示しません。</div>
+</div>
+
+<div class="card">
+    <h2>保有銘柄 損益ランキング</h2>
+    <div id="profitRanking"></div>
+</div>
+
+<div class="card">
+    <h2>売買履歴</h2>
+    <div id="tradeHistory" class="trade-history"></div>
+</div>
+
 </div>
 
 
@@ -827,6 +873,11 @@ canvas {
 ================================================== */
 
 let DATA = null;
+
+const HOLDINGS_KEY = "jpStockDashboardHoldingsV1";
+let holdingsState = loadHoldingsState();
+let portfolioChart = null;
+let portfolioPeriod = "1m";
 
 let selectedPeriod = "1m";
 
@@ -3134,6 +3185,8 @@ function renderGroupRanking(
             );
 
 
+            wireHoldingControls(row, stock);
+
             container.appendChild(
                 row
             );
@@ -3850,6 +3903,8 @@ function renderStockList(
                     previousRank,
                     currentRank
                 )}
+
+                ${holdingControlsHtml(stock)}
 
                 ${
                     expandable
@@ -4619,6 +4674,155 @@ function periodLabel(
 }
 
 
+
+/* ==================================================
+   保有株・売買履歴・損益
+================================================== */
+function loadHoldingsState() {
+    try { return JSON.parse(localStorage.getItem(HOLDINGS_KEY) || '{"trades":[]}'); }
+    catch (_) { return { trades: [] }; }
+}
+function saveHoldingsState() {
+    localStorage.setItem(HOLDINGS_KEY, JSON.stringify(holdingsState));
+}
+function allCurrentStocks() {
+    const map = new Map();
+    ["1m", "6m", "5y"].forEach(p => (DATA?.[p]?.stocks || []).forEach(s => map.set(String(s.code), s)));
+    if (!map.size && DATA?.[selectedPeriod]) getAllStocks(DATA[selectedPeriod]).forEach(s => map.set(String(s.code), s));
+    return map;
+}
+function stockByCode(code) {
+    for (const p of ["1m", "6m", "5y"]) {
+        const found = getAllStocks(DATA?.[p] || {}).find(s => String(s.code) === String(code));
+        if (found) return found;
+    }
+    return null;
+}
+function tradesFor(code) { return holdingsState.trades.filter(t => String(t.code) === String(code)).sort((a,b) => a.time-b.time); }
+function holdingPosition(code) {
+    const lots = []; let realized = 0;
+    tradesFor(code).forEach(t => {
+        if (t.side === "buy") lots.push({qty:1, price:t.price});
+        else {
+            const lot = lots.shift();
+            if (lot) realized += t.price - lot.price;
+        }
+    });
+    return { qty: lots.length, cost: lots.reduce((a,l)=>a+l.price,0), realized, lots };
+}
+function priceForTrade(stock) {
+    // data.json の price は11時更新と16時更新の最新値。11〜16時は11時値、その他は直近16時（終値）値。
+    return Number(stock?.price || 0);
+}
+function holdingControlsHtml(stock) {
+    const q = holdingPosition(stock.code).qty;
+    return `<span class="holding-controls" data-code="${escapeHtml(stock.code)}"><button type="button" data-trade="sell" aria-label="1株売却" ${q===0?'disabled':''}>−</button><span class="holding-count">${q}</span><button type="button" data-trade="buy" aria-label="1株購入">＋</button></span>`;
+}
+function wireHoldingControls(row, stock) {
+    row.querySelectorAll('.holding-controls button').forEach(btn => btn.addEventListener('click', async ev => {
+        ev.preventDefault(); ev.stopPropagation();
+        const side = btn.dataset.trade;
+        if (side === 'sell' && holdingPosition(stock.code).qty <= 0) return;
+        // ボタンを押した瞬間の最新スナップショットを取り直す（11時・16時更新を反映）。
+        try {
+            const response = await fetch('data.json', {cache:'no-store'});
+            if (!response.ok) throw new Error('quote fetch failed');
+            DATA = await response.json();
+        } catch (_) { alert('最新の株価を取得できませんでした。通信を確認して、もう一度お試しください。'); return; }
+        const freshStock = stockByCode(stock.code) || stock;
+        const price = priceForTrade(freshStock);
+        if (!(price > 0)) { alert('売買価格を取得できませんでした。'); return; }
+        holdingsState.trades.push({ code:String(stock.code), name:freshStock.name || stock.name, side, price, time:Date.now(), dataUpdatedAt:DATA.updated_at || null });
+        saveHoldingsState(); refreshPortfolioUI();
+        document.querySelectorAll(`.holding-controls[data-code="${CSS.escape(String(stock.code))}"]`).forEach(el => {
+            const q = holdingPosition(stock.code).qty;
+            el.querySelector('.holding-count').textContent = q;
+            el.querySelector('[data-trade="sell"]').disabled = q===0;
+        });
+    }));
+}
+function portfolioTotals() {
+    let variable = 0, realized = 0, cost = 0, qty = 0;
+    const codes = [...new Set(holdingsState.trades.map(t=>String(t.code)))];
+    codes.forEach(code => {
+        const pos = holdingPosition(code), stock = stockByCode(code), price = priceForTrade(stock);
+        variable += pos.qty * price - pos.cost; realized += pos.realized; cost += pos.cost; qty += pos.qty;
+    });
+    return {variable, realized, total:variable+realized, cost, qty};
+}
+function yen(v) { return `${v>=0?'+':'−'}${Math.round(Math.abs(v)).toLocaleString('ja-JP')}円`; }
+function refreshPortfolioUI() {
+    if (!DATA) return;
+    const a = portfolioTotals();
+    const el = document.getElementById('assetSummary');
+    if (el) el.innerHTML = `<span>変動資産 <strong class="${a.variable>=0?'positive':'negative'}">${yen(a.variable)}</strong></span><span>確定損益 <strong class="${a.realized>=0?'positive':'negative'}">${yen(a.realized)}</strong></span><span>合計損益 <strong class="${a.total>=0?'positive':'negative'}">${yen(a.total)}</strong></span><span>保有 ${a.qty.toLocaleString('ja-JP')}株</span>`;
+    renderProfitRanking(); renderPortfolioChart(); renderTradeHistory();
+}
+function renderTradeHistory() {
+    const el=document.getElementById('tradeHistory'); if(!el) return;
+    const trades=holdingsState.trades.slice().sort((a,b)=>b.time-a.time);
+    if(!trades.length){el.innerHTML='<div class="no-data">売買履歴はありません</div>';return;}
+    el.innerHTML=trades.slice(0,100).map(t=>`<div class="profit-row"><span>${new Date(t.time).toLocaleString('ja-JP',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</span><span class="profit-name">${escapeHtml(t.code)} ${escapeHtml(t.name)}</span><strong>${t.side==='buy'?'買い':'売り'}</strong><span>${Math.round(t.price).toLocaleString('ja-JP')}円</span></div>`).join('');
+}
+function perStockProfit() {
+    const codes = [...new Set(holdingsState.trades.map(t=>String(t.code)))];
+    return codes.map(code => {
+        const pos=holdingPosition(code), stock=stockByCode(code), current=priceForTrade(stock);
+        const variable=pos.qty*current-pos.cost, total=variable+pos.realized;
+        return {code, name:stock?.name || tradesFor(code)[0]?.name || code, qty:pos.qty, variable, realized:pos.realized, total, stock};
+    }).sort((a,b)=>b.total-a.total);
+}
+function renderProfitRanking() {
+    const el=document.getElementById('profitRanking'); if(!el) return;
+    const rows=perStockProfit().filter(x=>x.qty>0 || x.realized!==0);
+    if(!rows.length){el.innerHTML='<div class="no-data">まだ売買履歴がありません</div>';return;}
+    el.innerHTML=rows.map((x,i)=>`<div class="profit-row"><span class="profit-rank">${i+1}</span><span class="profit-name">${escapeHtml(x.code)} ${escapeHtml(x.name)} <small>(${x.qty}株)</small></span><span class="profit-value ${x.total>=0?'positive':'negative'}">${yen(x.total)} <small>(${yen(x.realized)})</small></span>${x.stock?holdingControlsHtml(x.stock):''}</div>`).join('');
+    el.querySelectorAll('.profit-row').forEach((row,i)=>{if(rows[i].stock) wireHoldingControls(row,rows[i].stock);});
+}
+function historyPoints(stock, period) {
+    const h=historyOf(stock,period) || [];
+    return h.map(x=>({date:x.date || x[0], value:Number(x.value ?? x[1])})).filter(x=>x.date && Number.isFinite(x.value));
+}
+function renderPortfolioChart() {
+    const canvas=document.getElementById('portfolioChart'); if(!canvas || !DATA) return;
+    const codes=[...new Set(holdingsState.trades.map(t=>String(t.code)))];
+    const trades=holdingsState.trades.slice().sort((a,b)=>a.time-b.time);
+    const first=trades.find(t=>t.side==='buy');
+    if(!first){ if(portfolioChart) portfolioChart.destroy(); portfolioChart=null; return; }
+    const stockList=codes.map(code=>stockByCode(code)).filter(Boolean);
+    const labelsSet=new Set(); stockList.forEach(s=>historyPoints(s,portfolioPeriod).forEach(p=>labelsSet.add(p.date)));
+    const labels=[...labelsSet].sort();
+    const startDate=new Date(first.time).toISOString().slice(0,10).replaceAll('-','/');
+    const filtered=labels.filter(d=>d>=startDate);
+    if(!filtered.length){ if(portfolioChart) portfolioChart.destroy(); portfolioChart=null; return; }
+    const firstTrades=trades.filter(t=>t.side==='buy');
+    const firstPrice=first.price || 1;
+    const vals=filtered.map(date=>{
+        let value=0;
+        codes.forEach(code=>{
+            const s=stockByCode(code); if(!s) return;
+            const hist=historyPoints(s,portfolioPeriod); if(!hist.length) return;
+            const point=hist.filter(p=>p.date<=date).slice(-1)[0]; if(!point) return;
+            const current=priceForTrade(s), last=hist[hist.length-1].value || 100;
+            const estPrice=current*point.value/last;
+            let qty=0; trades.filter(t=>t.code===code && new Date(t.time).toISOString().slice(0,10).replaceAll('-','/')<=date).forEach(t=>qty += t.side==='buy'?1:-1);
+            value+=Math.max(0,qty)*estPrice;
+        });
+        return value;
+    });
+    const base=vals.find(v=>v>0) || firstPrice;
+    const data=vals.map(v=>v>0?v/base*100:null);
+    const buyPts=[], sellPts=[];
+    trades.forEach(t=>{
+        const d=new Date(t.time).toISOString().slice(0,10).replaceAll('-','/');
+        const idx=filtered.indexOf(d); if(idx<0) return;
+        (t.side==='buy'?buyPts:sellPts).push({x:filtered[idx],y:data[idx] ?? 100});
+    });
+    if(portfolioChart) portfolioChart.destroy();
+    portfolioChart=new Chart(canvas,{type:'line',data:{labels:filtered,datasets:[{label:'保有株価値（初回購入=100）',data,borderColor:'#2878b5',backgroundColor:'rgba(40,120,181,.08)',pointRadius:0,tension:.15,spanGaps:false},{type:'scatter',label:'買い',data:buyPts,showLine:false,pointStyle:'circle',pointRadius:6,backgroundColor:'#d33'},{type:'scatter',label:'売り',data:sellPts,showLine:false,pointStyle:'crossRot',pointRadius:7,borderColor:'#1670c5'}]},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},scales:{y:{title:{display:true,text:'指数（初回購入=100）'}},x:{ticks:{maxTicksLimit:6}}}}});
+}
+function setupPortfolioPeriodButtons(){document.querySelectorAll('#portfolioPeriod button').forEach(b=>b.addEventListener('click',()=>{portfolioPeriod=b.dataset.period;document.querySelectorAll('#portfolioPeriod button').forEach(x=>x.classList.toggle('active',x===b));renderPortfolioChart();}));}
+
 /* ==================================================
    ページ全体描画
 ================================================== */
@@ -4688,6 +4892,7 @@ function renderAll() {
 
 
     renderGainers();
+    refreshPortfolioUI();
 
 }
 
@@ -4878,6 +5083,7 @@ fetch(
 
 
         setupGlobalPeriodButtons();
+        setupPortfolioPeriodButtons();
 
 
         /*
