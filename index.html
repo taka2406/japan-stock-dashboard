@@ -5099,136 +5099,550 @@ function renderPortfolioLegend(codes, names, colors) {
         renderPortfolioChart();
     }));
 }
+
+
 function renderPortfolioChart() {
-    const canvas=document.getElementById('portfolioChart'); if(!canvas || !DATA) return;
-    const codes=[...new Set(holdingsState.trades.map(t=>String(t.code)))];
+
+    const canvas = document.getElementById("portfolioChart");
+
+    if (!canvas || !DATA) return;
+
+    const codes = [
+        ...new Set(
+            holdingsState.trades.map(t => String(t.code))
+        )
+    ];
+
     if (!codes.length) {
-        if(portfolioChart) portfolioChart.destroy(); portfolioChart=null;
-        renderPortfolioLegend([],[],[]); return;
+
+        if (portfolioChart) portfolioChart.destroy();
+
+        portfolioChart = null;
+
+        renderPortfolioLegend([], [], []);
+
+        return;
     }
-    const names = codes.map(code => stockByCode(code)?.name || tradesFor(code)[0]?.name || code);
-    const colors = codes.map((_,i) => chartColors[i % chartColors.length]);
-    const series = codes.map((code,i) => {
-        const stock = stockByCode(code);
-        const trades = tradesFor(code);
-        const buys = trades.filter(t => t.side === 'buy');
-        const firstBuy = buys[0];
-        if (!stock || !firstBuy) return {code,name:names[i],color:colors[i],points:[]};
-        const basePrice = Number(firstBuy.price) || priceForTrade(stock) || 1;
-        const hist = historyPoints(stock,portfolioPeriod).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)));
-        const latestHist = hist.length ? Number(hist[hist.length-1].value) : NaN;
-        const currentPrice = priceForTrade(stock);
-        const purchaseDate = portfolioDateKey(new Date(firstBuy.time));
-        const points = [];
-        hist.forEach(pt => {
-            const date = String(pt.date).replaceAll('-','/').slice(0,10);
-            if (date < purchaseDate || !(latestHist > 0) || !(currentPrice > 0)) return;
-            const estimatedPrice = currentPrice * Number(pt.value) / latestHist;
-            points.push({date, value:Number((estimatedPrice/basePrice*100).toFixed(2))});
-        });
-        // 履歴が未取得・購入日が履歴範囲外でも、購入時点と現在値を必ず描画する。
-        const buyDatePoint = {date:purchaseDate, value:100};
-        if (!points.some(p=>p.date===purchaseDate)) points.push(buyDatePoint);
-        const today = portfolioDateKey(new Date());
-        if (currentPrice > 0) {
-            const currentValue = Number((currentPrice/basePrice*100).toFixed(2));
-            const existing = points.find(p=>p.date===today);
-            if (existing) existing.value=currentValue;
-            else points.push({date:today,value:currentValue});
-        }
-        points.sort((a,b)=>a.date.localeCompare(b.date));
-        return {code,name:names[i],color:colors[i],points,basePrice};
-    });
-    // X軸には株価履歴の日付に加え、実際の売買日だけを追加する。
-    // 売買日が履歴にない場合でも、-1番目（末尾扱い）へ誤配置されないようにする。
-    const tradeDates = holdingsState.trades.map(t=>portfolioDateKey(new Date(t.time))).filter(Boolean);
-    const labels = [...new Set([...series.flatMap(s=>s.points.map(p=>p.date)), ...tradeDates])].sort();
-    if (!labels.length) {
-        if(portfolioChart) portfolioChart.destroy(); portfolioChart=null;
-        renderPortfolioLegend([],[],[]); return;
-    }
-    const datasets = series.map(s => ({
-        label:s.name,
-        data:labels.map(date => s.points.find(p=>p.date===date)?.value ?? null),
-        borderColor:s.color,
-        backgroundColor:s.color,
-        pointBackgroundColor:s.color,
-        pointBorderColor:s.color,
-        // 日々の折れ線データには丸を表示しない。丸は買いマーカー専用。
-        pointRadius:0,
-        pointHoverRadius:0,
-        pointStyle:false,
-        pointHitRadius:0,
-        borderWidth:2,
-        tension:.15,
-        // 売買日をX軸に追加した箇所は株価値がnullになるため、線はその日をまたいで接続する。
-        spanGaps:true,
-        fill:false
-    }));
-    // 同じ日付の売買は銘柄・回数にかかわらず一つのマーカーに集約する。
-    const buyGroups=new Map(), sellGroups=new Map();
-    holdingsState.trades.forEach(t => {
-        const code=String(t.code), stockSeries=series.find(x=>x.code===code);
-        if(!stockSeries || (portfolioSelectedCode !== null && code !== portfolioSelectedCode)) return;
-        const date=portfolioDateKey(new Date(t.time));
-        if(!date || !labels.includes(date)) return;
-        const tradeValue=Number((Number(t.price) / (stockSeries.basePrice || Number(t.price) || 1) * 100).toFixed(2));
-        // 集約キーは「日付＋銘柄」。異なる銘柄のマーカーは絶対に共有しない。
-        const groupKey=`${date}\u0000${code}`;
-        const groups=t.side==='buy' ? buyGroups : sellGroups;
-        if(!groups.has(groupKey)) groups.set(groupKey,{date,code,items:[]});
-        groups.get(groupKey).items.push({trade:t,code,tradeValue});
-    });
-    const buyPts=[...buyGroups.values()].map(group=>{
-        const items=group.items, first=items[0].trade;
-        if(!first.markerColor) first.markerColor='red';
-        return {x:group.date,y:items.reduce((sum,item)=>sum+item.tradeValue,0)/items.length,date:group.date,code:group.code,
-            tradeTimes:items.map(item=>item.trade.time),
-            backgroundColor:portfolioReasonColor(first.markerColor),borderColor:portfolioReasonColor(first.markerColor)};
-    });
-    const sellPts=[...sellGroups.values()].map(group=>({
-        x:group.date,y:group.items.reduce((sum,item)=>sum+item.tradeValue,0)/group.items.length,date:group.date,code:group.code
-    }));
-    datasets.push(
-        {type:'scatter',label:'買い',data:buyPts,showLine:false,pointStyle:'circle',pointRadius:8,pointHoverRadius:11,pointHitRadius:14,backgroundColor:buyPts.map(p=>p.backgroundColor),borderColor:buyPts.map(p=>p.borderColor),borderWidth:2},
-        {type:'scatter',label:'売り',data:sellPts,showLine:false,pointStyle:'crossRot',pointRadius:7,pointHitRadius:10,borderColor:'#1670c5'}
+
+    const names = codes.map(code =>
+        stockByCode(code)?.name ||
+        tradesFor(code)[0]?.name ||
+        code
     );
-    if(portfolioChart) portfolioChart.destroy();
-    portfolioChart=new Chart(canvas,{type:'line',data:{labels,datasets},options:{responsive:true,maintainAspectRatio:false,animation:false,interaction:{mode:'nearest',intersect:true},plugins:{legend:{display:false}},onClick:(event,elements,chart)=>{
-        // 「買い」データセットを名前で特定し、他の銘柄線や売り印とのindexずれを避ける。
-        const buyDatasetIndex=chart.data.datasets.findIndex(ds=>ds.label==='買い');
-        if(buyDatasetIndex<0) return;
-        const hits=chart.getElementsAtEventForMode(event,'nearest',{intersect:true,axis:'xy'},false);
-        const hit=hits.find(el=>el.datasetIndex===buyDatasetIndex);
-        if(!hit) return;
-        const marker=chart.data.datasets[buyDatasetIndex].data[hit.index];
-        if(!marker || !marker.date) return;
-        const dayTrades=holdingsState.trades.filter(t=>t.side==='buy' && String(t.code)===String(marker.code) && portfolioDateKey(new Date(t.time))===marker.date);
-        if(!dayTrades.length) return;
-        const sequence=['red','green','blue','orange','purple'];
-        const currentIndex=sequence.indexOf(dayTrades[0].markerColor || 'red');
-        const nextMarkerColor=sequence[(currentIndex+1)%sequence.length];
-        dayTrades.forEach(t=>{t.markerColor=nextMarkerColor;});
-        const nextColor=portfolioReasonColor(nextMarkerColor);
-        // チャートを破棄・再生成せず、該当する丸の色だけを直接更新する。
-        const buyDataset=chart.data.datasets[buyDatasetIndex];
-        buyDataset.backgroundColor=buyDataset.data.map(p=>p.backgroundColor);
-        buyDataset.borderColor=buyDataset.data.map(p=>p.borderColor);
-        buyDataset.data[hit.index].backgroundColor=nextColor;
-        buyDataset.data[hit.index].borderColor=nextColor;
-        buyDataset.backgroundColor[hit.index]=nextColor;
-        buyDataset.borderColor[hit.index]=nextColor;
-        saveHoldingsState();
-        chart.update('none');
-    },scales:{y:{title:{display:true,text:'購入時=100（株価指数）'}},x:{ticks:{maxTicksLimit:6}}}}});
-    if (portfolioSelectedCode && !codes.includes(portfolioSelectedCode)) portfolioSelectedCode=null;
-    if (portfolioSelectedCode !== null) {
-        portfolioChart.data.datasets.forEach((dataset,index)=>{
-            if(index<codes.length) portfolioChart.setDatasetVisibility(index,codes[index]===portfolioSelectedCode);
+
+    const colors = codes.map(
+        (_, i) => chartColors[i % chartColors.length]
+    );
+
+    // data.jsonの株価更新日
+    const updatedDate = DATA.updated_at
+        ? portfolioDateKey(
+            new Date(String(DATA.updated_at).replace(" ", "T"))
+        )
+        : null;
+
+    // 銘柄ごとの株価推移を作成
+    const series = codes.map((code, i) => {
+
+        const stock = stockByCode(code);
+
+        const trades = tradesFor(code);
+
+        // 最も古い購入を基準購入とする
+        const buys = trades
+            .filter(t => t.side === "buy")
+            .slice()
+            .sort((a, b) => a.time - b.time);
+
+        const firstBuy = buys[0];
+
+        if (!stock || !firstBuy) {
+            return {
+                code,
+                name: names[i],
+                color: colors[i],
+                points: []
+            };
+        }
+
+        const basePrice = Number(firstBuy.price);
+
+        if (!(basePrice > 0)) {
+            return {
+                code,
+                name: names[i],
+                color: colors[i],
+                points: []
+            };
+        }
+
+        const purchaseDate =
+            portfolioDateKey(new Date(firstBuy.time));
+
+        // 選択期間の株価履歴
+        let hist = historyPoints(
+            stock,
+            portfolioPeriod
+        ).slice();
+
+        hist.sort((a, b) =>
+            a.date.localeCompare(b.date)
+        );
+
+        // 株価更新日より未来の履歴を除外
+        if (updatedDate) {
+            hist = hist.filter(
+                pt => pt.date <= updatedDate
+            );
+        }
+
+        const latestHist =
+            hist.length
+                ? Number(hist[hist.length - 1].value)
+                : NaN;
+
+        const currentPrice = priceForTrade(stock);
+
+        const pointMap = new Map();
+
+        // 購入日以降の株価を購入価格基準に変換
+        hist.forEach(pt => {
+
+            const date = String(pt.date)
+                .replaceAll("-", "/")
+                .slice(0, 10);
+
+            if (
+                date < purchaseDate ||
+                !(latestHist > 0) ||
+                !(currentPrice > 0)
+            ) {
+                return;
+            }
+
+            const estimatedPrice =
+                currentPrice *
+                Number(pt.value) /
+                latestHist;
+
+            let value =
+                estimatedPrice /
+                basePrice *
+                100;
+
+            // ★ 最初の購入日は必ず100に固定
+            if (date === purchaseDate) {
+                value = 100;
+            }
+
+            pointMap.set(date, {
+                date,
+                value: Number(value.toFixed(2))
+            });
+
         });
-        portfolioChart.update();
+
+        // ★ 購入日が履歴にない場合も100を必ず追加
+        pointMap.set(purchaseDate, {
+            date: purchaseDate,
+            value: 100
+        });
+
+        // 最新の株価を現在値として追加
+        const today = portfolioDateKey(new Date());
+
+        if (currentPrice > 0) {
+
+            const currentValue =
+                Number(
+                    (currentPrice / basePrice * 100).toFixed(2)
+                );
+
+            pointMap.set(today, {
+                date: today,
+                value: currentValue
+            });
+
+        }
+
+        const points = [...pointMap.values()].sort(
+            (a, b) => a.date.localeCompare(b.date)
+        );
+
+        return {
+            code,
+            name: names[i],
+            color: colors[i],
+            points,
+            basePrice
+        };
+
+    });
+
+    // 全銘柄の表示日を統合
+    const tradeDates = holdingsState.trades
+        .map(t => portfolioDateKey(new Date(t.time)))
+        .filter(Boolean);
+
+    const labels = [
+        ...new Set([
+            ...series.flatMap(s =>
+                s.points.map(p => p.date)
+            ),
+            ...tradeDates
+        ])
+    ].sort();
+
+    if (!labels.length) {
+
+        if (portfolioChart) portfolioChart.destroy();
+
+        portfolioChart = null;
+
+        renderPortfolioLegend([], [], []);
+
+        return;
     }
-    renderPortfolioLegend(codes,names,colors);
+
+    // 株価の折れ線
+    const datasets = series.map(s => ({
+
+        label: s.name,
+
+        data: labels.map(date =>
+            s.points.find(p => p.date === date)?.value ?? null
+        ),
+
+        borderColor: s.color,
+        backgroundColor: s.color,
+
+        pointBackgroundColor: s.color,
+        pointBorderColor: s.color,
+
+        pointRadius: 0,
+        pointHoverRadius: 0,
+        pointStyle: false,
+        pointHitRadius: 0,
+
+        borderWidth: 2,
+        tension: 0.15,
+
+        // 売買日などの欠損部分をまたいで接続
+        spanGaps: true,
+        fill: false
+
+    }));
+
+    // 売買マーカー
+    const buyGroups = new Map();
+    const sellGroups = new Map();
+
+    holdingsState.trades.forEach(t => {
+
+        const code = String(t.code);
+
+        const stockSeries = series.find(
+            x => x.code === code
+        );
+
+        if (
+            !stockSeries ||
+            (
+                portfolioSelectedCode !== null &&
+                code !== portfolioSelectedCode
+            )
+        ) {
+            return;
+        }
+
+        const date =
+            portfolioDateKey(new Date(t.time));
+
+        const dateIndex = labels.indexOf(date);
+
+        if (!date || dateIndex < 0) return;
+
+        const tradeValue = Number(
+            (
+                Number(t.price) /
+                stockSeries.basePrice *
+                100
+            ).toFixed(2)
+        );
+
+        const groupKey = `${date}\u0000${code}`;
+
+        const groups =
+            t.side === "buy"
+                ? buyGroups
+                : sellGroups;
+
+        if (!groups.has(groupKey)) {
+            groups.set(groupKey, {
+                date,
+                code,
+                items: []
+            });
+        }
+
+        groups.get(groupKey).items.push({
+            trade: t,
+            code,
+            tradeValue
+        });
+
+    });
+
+    // 買いマーカー
+    const buyPts = [...buyGroups.values()].map(group => {
+
+        const items = group.items;
+
+        const first = items[0].trade;
+
+        if (!first.markerColor) {
+            first.markerColor = "red";
+        }
+
+        const color =
+            portfolioReasonColor(first.markerColor);
+
+        return {
+
+            // カテゴリー軸の位置を直接指定
+            x: labels.indexOf(group.date),
+
+            y: items.reduce(
+                (sum, item) => sum + item.tradeValue,
+                0
+            ) / items.length,
+
+            date: group.date,
+            code: group.code,
+
+            backgroundColor: color,
+            borderColor: color
+
+        };
+
+    });
+
+    // 売りマーカー
+    const sellPts = [...sellGroups.values()].map(group => ({
+
+        x: labels.indexOf(group.date),
+
+        y: group.items.reduce(
+            (sum, item) => sum + item.tradeValue,
+            0
+        ) / group.items.length,
+
+        date: group.date,
+        code: group.code
+
+    }));
+
+    datasets.push(
+
+        {
+            type: "scatter",
+            label: "買い",
+            data: buyPts,
+            showLine: false,
+            pointStyle: "circle",
+            pointRadius: 8,
+            pointHoverRadius: 11,
+            pointHitRadius: 14,
+            backgroundColor: buyPts.map(p => p.backgroundColor),
+            borderColor: buyPts.map(p => p.borderColor),
+            borderWidth: 2
+        },
+
+        {
+            type: "scatter",
+            label: "売り",
+            data: sellPts,
+            showLine: false,
+            pointStyle: "crossRot",
+            pointRadius: 7,
+            pointHitRadius: 10,
+            borderColor: "#1670c5"
+        }
+
+    );
+
+    if (portfolioChart) {
+        portfolioChart.destroy();
+    }
+
+    portfolioChart = new Chart(canvas, {
+
+        type: "line",
+
+        data: {
+            labels,
+            datasets
+        },
+
+        options: {
+
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+
+            interaction: {
+                mode: "nearest",
+                intersect: true
+            },
+
+            plugins: {
+                legend: {
+                    display: false
+                }
+            },
+
+            onClick: (event, elements, chart) => {
+
+                const buyDatasetIndex =
+                    chart.data.datasets.findIndex(
+                        ds => ds.label === "買い"
+                    );
+
+                if (buyDatasetIndex < 0) return;
+
+                const hits =
+                    chart.getElementsAtEventForMode(
+                        event,
+                        "nearest",
+                        {
+                            intersect: true,
+                            axis: "xy"
+                        },
+                        false
+                    );
+
+                const hit = hits.find(
+                    el => el.datasetIndex === buyDatasetIndex
+                );
+
+                if (!hit) return;
+
+                const marker =
+                    chart.data.datasets[
+                        buyDatasetIndex
+                    ].data[hit.index];
+
+                if (!marker || !marker.date) return;
+
+                const dayTrades = holdingsState.trades.filter(
+                    t =>
+                        t.side === "buy" &&
+                        String(t.code) === String(marker.code) &&
+                        portfolioDateKey(new Date(t.time)) === marker.date
+                );
+
+                if (!dayTrades.length) return;
+
+                const sequence = [
+                    "red",
+                    "green",
+                    "blue",
+                    "orange",
+                    "purple"
+                ];
+
+                const currentIndex = sequence.indexOf(
+                    dayTrades[0].markerColor || "red"
+                );
+
+                const nextMarkerColor =
+                    sequence[
+                        (currentIndex + 1) % sequence.length
+                    ];
+
+                dayTrades.forEach(t => {
+                    t.markerColor = nextMarkerColor;
+                });
+
+                const nextColor =
+                    portfolioReasonColor(nextMarkerColor);
+
+                const buyDataset =
+                    chart.data.datasets[buyDatasetIndex];
+
+                buyDataset.data[hit.index].backgroundColor =
+                    nextColor;
+
+                buyDataset.data[hit.index].borderColor =
+                    nextColor;
+
+                buyDataset.backgroundColor =
+                    buyDataset.data.map(p => p.backgroundColor);
+
+                buyDataset.borderColor =
+                    buyDataset.data.map(p => p.borderColor);
+
+                saveHoldingsState();
+
+                chart.update("none");
+
+            },
+
+            scales: {
+
+                y: {
+                    title: {
+                        display: true,
+                        text: "初回購入価格=100（株価指数）"
+                    }
+                },
+
+                x: {
+                    ticks: {
+                        maxTicksLimit: 6
+                    }
+                }
+
+            }
+
+        }
+
+    });
+
+    if (
+        portfolioSelectedCode &&
+        !codes.includes(portfolioSelectedCode)
+    ) {
+        portfolioSelectedCode = null;
+    }
+
+    if (portfolioSelectedCode !== null) {
+
+        portfolioChart.data.datasets.forEach(
+            (dataset, index) => {
+
+                if (index < codes.length) {
+
+                    portfolioChart.setDatasetVisibility(
+                        index,
+                        codes[index] === portfolioSelectedCode
+                    );
+
+                }
+
+            }
+        );
+
+        portfolioChart.update();
+
+    }
+
+    renderPortfolioLegend(
+        codes,
+        names,
+        colors
+    );
+
 }
 
 function setupPortfolioPeriodButtons(){document.querySelectorAll('#portfolioPeriod button').forEach(b=>b.addEventListener('click',()=>{portfolioPeriod=b.dataset.period;document.querySelectorAll('#portfolioPeriod button').forEach(x=>x.classList.toggle('active',x===b));renderPortfolioChart();}));}
@@ -5243,31 +5657,88 @@ function normalizeHistoryDate(value) {
     return Number.isNaN(d.getTime()) ? null : d;
 }
 
+
 function historyForAsOf(stock, period, cutoff) {
-    const p=stock?.periods || {};
-    const sourcePeriod = period === "1m" ? (p["6m"]?.history || p["5y"]?.history || []) : (p["5y"]?.history || []);
+    const p = stock?.periods || {};
+
+    // 1か月は週次データを優先。
+    // 半年は5年分の月次データから6か月を抽出。
+    // 5年は5年分の月次データを使用。
+    let sourcePeriod = [];
+
+    if (period === "1m") {
+        sourcePeriod =
+            p["6m"]?.history ||
+            p["5y"]?.history ||
+            [];
+    } else {
+        sourcePeriod =
+            p["5y"]?.history ||
+            p["6m"]?.history ||
+            [];
+    }
+
     const end = normalizeHistoryDate(cutoff);
     if (!end || !sourcePeriod.length) return [];
+
     const start = new Date(end);
-    if (period === "1m") start.setMonth(start.getMonth()-1);
-    else if (period === "6m") start.setMonth(start.getMonth()-6);
-    else start.setFullYear(start.getFullYear()-5);
-    let filtered=sourcePeriod.filter(pt=>{
-        const d=normalizeHistoryDate(pt.date);
-        return d && d<=end && d>=start;
-    });
-    // 5年分が揃わない場合は、保有している最古の履歴まで遡って表示する
-    if (period === "5y" && filtered.length<2) {
-        filtered=sourcePeriod.filter(pt=>{
-            const d=normalizeHistoryDate(pt.date);
-            return d && d<=end;
-        });
+
+    if (period === "1m") {
+        start.setMonth(start.getMonth() - 1);
+    } else if (period === "6m") {
+        start.setMonth(start.getMonth() - 6);
+    } else {
+        start.setFullYear(start.getFullYear() - 5);
     }
-    if (filtered.length<2) return [];
-    const base=Number(filtered[0].value);
-    if (!Number.isFinite(base) || base===0) return [];
-    return filtered.map(pt=>({date:pt.date,value:Number((Number(pt.value)/base*100).toFixed(2))}));
+
+    // 基準日以前のデータだけを使用
+    const points = sourcePeriod
+        .map(pt => ({
+            date: pt.date,
+            dateObject: normalizeHistoryDate(pt.date),
+            value: Number(pt.value)
+        }))
+        .filter(pt =>
+            pt.dateObject &&
+            pt.dateObject <= end &&
+            Number.isFinite(pt.value) &&
+            pt.value > 0
+        )
+        .sort((a, b) =>
+            a.dateObject.getTime() - b.dateObject.getTime()
+        );
+
+    if (points.length < 2) return [];
+
+    // 期間開始日以前で最も近いデータを基準点にする
+    const previousPoints = points.filter(
+        pt => pt.dateObject <= start
+    );
+
+    const anchor = previousPoints.length
+        ? previousPoints[previousPoints.length - 1]
+        : points[0];
+
+    // 基準点からチャート更新日までを抽出
+    const filtered = points.filter(
+        pt => pt.dateObject >= anchor.dateObject
+    );
+
+    if (filtered.length < 2) return [];
+
+    const base = anchor.value;
+
+    if (!Number.isFinite(base) || base <= 0) return [];
+
+    // 最初のデータを100として再計算
+    return filtered.map(pt => ({
+        date: pt.date,
+        value: Number(
+            (pt.value / base * 100).toFixed(2)
+        )
+    }));
 }
+
 
 function averageStockHistory(stocks, period) {
     const byDate=new Map();
@@ -5281,103 +5752,292 @@ function averageStockHistory(stocks, period) {
     })).sort((a,b)=>(normalizeHistoryDate(a.date)?.getTime()||0)-(normalizeHistoryDate(b.date)?.getTime()||0));
 }
 
+
 function buildThreeMonthsAgoViewData(sourceData) {
-    // 株価更新日ではなく、PER/PBR/ROEチャートのデータ更新日を過去表示の基準日にする
-    const financialHistory = sourceData?.financial_metrics?.history;
-    const latestFinancialSnapshot = Array.isArray(financialHistory) && financialHistory.length
-        ? financialHistory.slice().sort((a, b) =>
-            String(a.valuation_date || a.captured_at || "").localeCompare(
-                String(b.valuation_date || b.captured_at || "")
+
+    const financialHistory =
+        sourceData?.financial_metrics?.history;
+
+    const snapshots =
+        Array.isArray(financialHistory)
+            ? financialHistory.slice().sort((a, b) =>
+                String(
+                    a.valuation_date || a.captured_at || ""
+                ).localeCompare(
+                    String(
+                        b.valuation_date || b.captured_at || ""
+                    )
+                )
             )
-        ).at(-1)
-        : null;
-    const chartDate = sourceData?.financial_metrics?.chart_updated_at
-        || sourceData?.financial_metrics?.reference_date
-        || latestFinancialSnapshot?.valuation_date
-        || latestFinancialSnapshot?.captured_at;
-    const baseDate=normalizeHistoryDate(chartDate);
+            : [];
+
+    const latestSnapshot =
+        snapshots.length
+            ? snapshots[snapshots.length - 1]
+            : null;
+
+    const chartDate =
+        sourceData?.financial_metrics?.chart_updated_at ||
+        sourceData?.financial_metrics?.reference_date ||
+        latestSnapshot?.valuation_date ||
+        latestSnapshot?.captured_at;
+
+    const baseDate = normalizeHistoryDate(chartDate);
+
     if (!baseDate) {
-        historicalViewNote="チャートの更新日を読み取れないため、過去表示を作成できません。";
+        historicalViewNote =
+            "チャート更新日を取得できないため、過去表示を作成できません。";
         return null;
     }
-    // localDateKey() は旧コードに定義がなかったため、ここで安全に日付文字列を作る。
-    // normalizeHistoryDate() がローカル日付で生成するため、UTC変換による前日ずれも避ける。
+
     const cutoff = [
         baseDate.getFullYear(),
         String(baseDate.getMonth() + 1).padStart(2, "0"),
         String(baseDate.getDate()).padStart(2, "0")
     ].join("-");
-    historicalBaseDate=cutoff;
-    historicalViewNote=`チャート更新日 ${cutoff} を基準に表示しています。1か月は週次、半年・5年は月次の保存履歴から再計算します。5年は保存範囲により5年未満になる場合があります。`;
 
-    const source=sourceData["5y"] || sourceData["6m"] || sourceData["1m"];
+    historicalBaseDate = cutoff;
+
+    historicalViewNote =
+        `チャート更新日 ${cutoff} を基準に表示しています。` +
+        "1か月は週次、半年・5年は保存済み月次データを使用します。";
+
+    const source =
+        sourceData["5y"] ||
+        sourceData["6m"] ||
+        sourceData["1m"];
+
     if (!source) return null;
-    const allOriginal=new Map();
-    ["industry_stocks","theme_stocks"].forEach(mapKey=>{
-        Object.values(source[mapKey] || {}).forEach(arr=>(arr||[]).forEach(stock=>{
-            const key=stockKey(stock);
-            if (key && !allOriginal.has(key)) allOriginal.set(key,stock);
-        }));
-    });
-    (source.top_gainers || []).forEach(stock=>{const key=stockKey(stock);if(key&&!allOriginal.has(key))allOriginal.set(key,stock);});
 
-    const result={...sourceData, financial_metrics:sourceData.financial_metrics, updated_at:sourceData.updated_at};
-    ["1m","6m","5y"].forEach(period=>{
-        const periodStocks=new Map();
-        allOriginal.forEach((stock,key)=>{
-            const history=historyForAsOf(stock,period,cutoff);
-            if (!history.length) return;
-            const change=Number((history[history.length-1].value-100).toFixed(2));
-            const periodHistory={...(stock.periods||{})};
-            ["1m","6m","5y"].forEach(p=>{
-                const h=historyForAsOf(stock,p,cutoff);
-                if(h.length){
-                    periodHistory[p]={history:h,change_percent:Number((h[h.length-1].value-100).toFixed(2))};
+    // 全銘柄をコードで一意に管理
+    const allOriginal = new Map();
+
+    ["industry_stocks", "theme_stocks"].forEach(mapKey => {
+
+        Object.values(source[mapKey] || {}).forEach(arr => {
+
+            (arr || []).forEach(stock => {
+
+                const key = stockKey(stock);
+
+                if (key && !allOriginal.has(key)) {
+                    allOriginal.set(key, stock);
                 }
+
             });
-            if(periodHistory["6m"]?.history) periodHistory.from_1m_6m={history:periodHistory["6m"].history};
-            if(periodHistory["5y"]?.history) periodHistory.from_1m_5y={history:periodHistory["5y"].history};
-            const cloned={...stock, periods:periodHistory, history, change_percent:change, previous_change_percent:null};
-            periodStocks.set(key,cloned);
+
         });
-        const dataset={...source,industry_stocks:{},theme_stocks:{},top_industries:[],top_themes:[],top_gainers:[],top_losers:[]};
-        ["industry_stocks","theme_stocks"].forEach(mapKey=>{
-            Object.entries(source[mapKey]||{}).forEach(([group,arr])=>{
-                dataset[mapKey][group]=(arr||[]).map(st=>periodStocks.get(stockKey(st))).filter(Boolean);
-            });
-        });
-        const makeGroups=(mapKey,nameKey)=>Object.entries(dataset[mapKey]).map(([name,stocks])=>({
-            [nameKey]:name,
-            change_percent:stocks.length ? stocks.reduce((sum,st)=>sum+st.change_percent,0)/stocks.length : null,
-            history:averageStockHistory(stocks,period)
-        })).filter(g=>g.history.length).sort((a,b)=>(b.change_percent??-Infinity)-(a.change_percent??-Infinity));
-        dataset.top_industries=makeGroups("industry_stocks","industry").slice(0,10);
-        dataset.top_themes=makeGroups("theme_stocks","theme").slice(0,10);
-        const all=[...periodStocks.values()].sort((a,b)=>(b.change_percent??-Infinity)-(a.change_percent??-Infinity));
-        dataset.top_gainers=all.slice(0,10);
-        dataset.top_losers=[...all].reverse().slice(0,10);
-        result[period]=dataset;
+
     });
+
+    (source.top_gainers || []).forEach(stock => {
+
+        const key = stockKey(stock);
+
+        if (key && !allOriginal.has(key)) {
+            allOriginal.set(key, stock);
+        }
+
+    });
+
+    const result = {
+        ...sourceData,
+        financial_metrics: sourceData.financial_metrics,
+        updated_at: sourceData.updated_at
+    };
+
+    ["1m", "6m", "5y"].forEach(period => {
+
+        const periodStocks = new Map();
+
+        allOriginal.forEach((stock, key) => {
+
+            const history =
+                historyForAsOf(stock, period, cutoff);
+
+            if (!history.length) return;
+
+            const change = Number(
+                (history[history.length - 1].value - 100).toFixed(2)
+            );
+
+            // 表示対象期間の履歴だけを更新する
+            const periodHistory = {
+                ...(stock.periods || {}),
+                [period]: {
+                    history: history,
+                    change_percent: change
+                }
+            };
+
+            const cloned = {
+                ...stock,
+                periods: periodHistory,
+                history: history,
+                change_percent: change,
+                previous_change_percent: null
+            };
+
+            periodStocks.set(key, cloned);
+
+        });
+
+        const dataset = {
+            ...source,
+            industry_stocks: {},
+            theme_stocks: {},
+            top_industries: [],
+            top_themes: [],
+            top_gainers: [],
+            top_losers: []
+        };
+
+        // 業界・テーマごとに銘柄を再配置
+        ["industry_stocks", "theme_stocks"].forEach(mapKey => {
+
+            Object.entries(source[mapKey] || {}).forEach(
+                ([group, stocks]) => {
+
+                    dataset[mapKey][group] = (stocks || [])
+                        .map(stock =>
+                            periodStocks.get(stockKey(stock))
+                        )
+                        .filter(Boolean);
+
+                }
+            );
+
+        });
+
+        // 業界・テーマの平均推移を計算
+        const makeGroups = (mapKey, nameKey) => {
+
+            return Object.entries(dataset[mapKey]).map(
+                ([name, stocks]) => {
+
+                    const history =
+                        averageStockHistory(stocks, period);
+
+                    return {
+                        [nameKey]: name,
+                        change_percent: history.length
+                            ? Number(
+                                (
+                                    history[history.length - 1].value -
+                                    100
+                                ).toFixed(2)
+                            )
+                            : null,
+                        history: history
+                    };
+
+                }
+            )
+            .filter(group => group.history.length)
+            .sort((a, b) =>
+                (b.change_percent ?? -Infinity) -
+                (a.change_percent ?? -Infinity)
+            );
+
+        };
+
+        dataset.top_industries =
+            makeGroups("industry_stocks", "industry").slice(0, 10);
+
+        dataset.top_themes =
+            makeGroups("theme_stocks", "theme").slice(0, 10);
+
+        // 全銘柄から値上がり・値下がりランキングを再計算
+        const all = [...periodStocks.values()].sort(
+            (a, b) =>
+                (b.change_percent ?? -Infinity) -
+                (a.change_percent ?? -Infinity)
+        );
+
+        dataset.top_gainers = all.slice(0, 10);
+
+        dataset.top_losers =
+            [...all].reverse().slice(0, 10);
+
+        result[period] = dataset;
+
+    });
+
+    const hasData = ["1m", "6m", "5y"].some(period =>
+        Object.values(
+            result[period]?.industry_stocks || {}
+        ).some(stocks => stocks.length > 0)
+    );
+
+    if (!hasData) {
+        historicalViewNote =
+            "チャート更新日以前の株価履歴が不足しています。";
+        return null;
+    }
+
     return result;
 }
 
+
 function setupHistoricalViewToggle() {
-    const button=document.getElementById("historicalViewToggle");
-    const note=document.getElementById("historicalViewNote");
+
+    const button =
+        document.getElementById("historicalViewToggle");
+
+    const note =
+        document.getElementById("historicalViewNote");
+
     if (!button) return;
-    button.disabled=!THREE_MONTH_VIEW_DATA;
-    button.addEventListener("click",()=>{
-        if (!THREE_MONTH_VIEW_DATA) return;
-        historicalMode=!historicalMode;
-        DATA=historicalMode ? THREE_MONTH_VIEW_DATA : ORIGINAL_DATA;
-        button.classList.toggle("active",historicalMode);
-        button.textContent=historicalMode ? "最新データに戻す" : "チャート更新日を基準に見る";
-        note.textContent=historicalMode ? historicalViewNote : "";
-        gainerVisibleCount=10;
-        rankingExpanded={industry:false,theme:false};
+
+    button.disabled = !THREE_MONTH_VIEW_DATA;
+
+    if (!THREE_MONTH_VIEW_DATA) {
+        note.textContent = historicalViewNote;
+        return;
+    }
+
+    button.addEventListener("click", () => {
+
+        const scrollY =
+            window.scrollY ||
+            window.pageYOffset ||
+            0;
+
+        historicalMode = !historicalMode;
+
+        DATA = historicalMode
+            ? THREE_MONTH_VIEW_DATA
+            : ORIGINAL_DATA;
+
+        button.classList.toggle(
+            "active",
+            historicalMode
+        );
+
+        button.textContent = historicalMode
+            ? "最新データに戻す"
+            : "チャート更新日を基準に見る";
+
+        note.textContent = historicalMode
+            ? historicalViewNote
+            : "";
+
+        gainerVisibleCount = 10;
+
+        rankingExpanded = {
+            industry: false,
+            theme: false
+        };
+
         renderAll();
+
+        requestAnimationFrame(() => {
+            window.scrollTo(0, scrollY);
+        });
+
     });
 }
+
 
 function renderAll() {
 
