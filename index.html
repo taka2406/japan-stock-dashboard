@@ -1,0 +1,2750 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>日本株ダッシュボード</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    font-family:
+        -apple-system,
+        BlinkMacSystemFont,
+        "Helvetica Neue",
+        Arial,
+        sans-serif;
+
+    margin: 0;
+    background: #f5f5f5;
+    color: #222;
+}
+
+.container {
+    max-width: 700px;
+    margin: auto;
+    padding: 16px;
+}
+
+/* ==================================================
+   ヘッダー
+================================================== */
+
+.header {
+    position: sticky;
+    top: 0;
+    z-index: 1000;
+
+    background: rgba(245,245,245,0.96);
+    backdrop-filter: blur(8px);
+
+    padding:
+        8px
+        0
+        10px;
+
+    margin:
+        -16px
+        -16px
+        18px;
+
+    padding-left: 16px;
+    padding-right: 16px;
+}
+
+h1 {
+    font-size: 24px;
+    margin: 0 0 6px;
+}
+
+.updated {
+    color: #777;
+    font-size: 13px;
+    margin-bottom: 10px;
+}
+
+.period-bar {
+    display: flex;
+    gap: 8px;
+}
+
+.period-button {
+    flex: 1;
+
+    border:
+        1px solid
+        #ccc;
+
+    background: white;
+
+    border-radius: 9px;
+
+    padding:
+        9px
+        6px;
+
+    font-size: 14px;
+    font-weight: 600;
+
+    cursor: pointer;
+}
+
+.period-button.active {
+    background: #222;
+    color: white;
+    border-color: #222;
+}
+
+/* ==================================================
+   カード
+================================================== */
+
+.card {
+    background: white;
+
+    border-radius: 14px;
+
+    padding: 16px;
+
+    margin-bottom: 18px;
+
+    box-shadow:
+        0
+        2px
+        8px
+        rgba(0,0,0,0.06);
+}
+
+h2 {
+    font-size: 18px;
+    margin: 0 0 14px;
+}
+
+/* ==================================================
+   グラフ
+================================================== */
+
+.chart-container {
+    position: relative;
+    width: 100%;
+    height: 330px;
+}
+
+.detail-chart {
+    position: relative;
+    width: 100%;
+    height: 280px;
+
+    margin:
+        10px
+        0
+        14px;
+}
+
+canvas {
+    max-width: 100%;
+}
+
+/* ==================================================
+   凡例
+================================================== */
+
+.legend {
+    margin-top: 12px;
+    font-size: 12px;
+    line-height: 1.8;
+}
+
+.legend-item {
+    display: inline-flex;
+    align-items: center;
+
+    margin-right: 10px;
+
+    cursor: pointer;
+    user-select: none;
+
+    transition:
+        opacity 0.15s ease,
+        background 0.15s ease;
+}
+
+.legend-item:hover {
+    opacity: 0.7;
+}
+
+.legend-item.selected {
+    font-weight: bold;
+}
+
+.legend-item.dimmed {
+    opacity: 0.45;
+}
+
+.legend-line {
+    display: inline-block;
+
+    width: 18px;
+    height: 3px;
+
+    margin-right: 4px;
+
+    vertical-align: middle;
+}
+
+/* ==================================================
+   順位変動マーク
+================================================== */
+
+.rank-movement {
+    display: inline-block;
+
+    min-width: 22px;
+
+    margin-left: 4px;
+
+    font-weight: bold;
+
+    text-align: center;
+
+    font-size: 14px;
+}
+
+.rank-up {
+    color: #d33;
+}
+
+.rank-down {
+    color: #1670c5;
+}
+
+.rank-same {
+    color: #2e9d50;
+}
+
+.rank-new {
+    color: #d33;
+    font-size: 11px;
+}
+
+/* ==================================================
+   業界・テーマランキング
+================================================== */
+
+.ranking-row {
+    border-bottom:
+        1px solid
+        #eee;
+}
+
+.ranking-button {
+    width: 100%;
+
+    border: none;
+
+    background: white;
+
+    padding:
+        14px
+        4px;
+
+    display: flex;
+    align-items: center;
+
+    text-align: left;
+
+    font-size: 15px;
+
+    cursor: pointer;
+}
+
+.ranking-button:active {
+    background: #f5f5f5;
+}
+
+.rank {
+    width: 32px;
+
+    font-weight: bold;
+
+    color: #777;
+}
+
+.ranking-name {
+    flex: 1;
+
+    font-weight: 600;
+}
+
+.ranking-change {
+    font-weight: bold;
+
+    margin-right: 2px;
+}
+
+.arrow {
+    width: 20px;
+
+    text-align: center;
+
+    color: #888;
+
+    font-size: 13px;
+
+    font-weight: bold;
+}
+
+/* ==================================================
+   詳細
+================================================== */
+
+.detail {
+    display: none;
+
+    padding:
+        4px
+        4px
+        18px
+        36px;
+
+    background: #fafafa;
+}
+
+.detail.open {
+    display: block;
+}
+
+.detail-title {
+    font-size: 15px;
+    font-weight: bold;
+
+    margin:
+        8px
+        0
+        10px;
+}
+
+.detail-period-bar {
+    display: flex;
+
+    gap: 6px;
+
+    margin-bottom: 8px;
+}
+
+.detail-period-button {
+    border:
+        1px solid
+        #ccc;
+
+    background: white;
+
+    border-radius: 7px;
+
+    padding:
+        6px
+        10px;
+
+    font-size: 12px;
+
+    cursor: pointer;
+}
+
+.detail-period-button.active {
+    background: #eee;
+
+    border-color: #888;
+
+    font-weight: bold;
+}
+
+/* ==================================================
+   銘柄ランキング
+================================================== */
+
+.stock-row {
+    display: flex;
+
+    align-items: center;
+
+    padding:
+        9px
+        0;
+
+    border-bottom:
+        1px solid
+        #eee;
+
+    font-size: 13px;
+}
+
+.stock-row.clickable {
+    cursor: pointer;
+}
+
+.stock-row.clickable:hover {
+    background: #f5f5f5;
+}
+
+.stock-row.clickable:active {
+    background: #eee;
+}
+
+.stock-row.selected {
+    font-weight: bold;
+}
+
+.stock-row.dimmed {
+    opacity: 0.45;
+}
+
+.stock-rank {
+    width: 28px;
+
+    color: #777;
+
+    flex-shrink: 0;
+}
+
+.stock-code {
+    width: 52px;
+
+    color: #888;
+
+    font-size: 11px;
+
+    flex-shrink: 0;
+}
+
+.stock-name {
+    flex: 1;
+
+    font-weight: 500;
+
+    min-width: 0;
+}
+
+.stock-change {
+    font-weight: bold;
+
+    margin-right: 2px;
+
+    white-space: nowrap;
+}
+
+.stock-arrow {
+    width: 18px;
+
+    color: #888;
+
+    text-align: center;
+
+    font-weight: bold;
+
+    flex-shrink: 0;
+}
+
+.stock-detail {
+    display: none;
+
+    padding:
+        8px
+        0
+        12px
+        28px;
+
+    background: #fafafa;
+}
+
+.stock-detail.open {
+    display: block;
+}
+
+/* ==================================================
+   色
+================================================== */
+
+.positive {
+    color: #d33;
+}
+
+.negative {
+    color: #1670c5;
+}
+
+.no-data {
+    color: #888;
+
+    font-size: 13px;
+
+    padding:
+        10px
+        0;
+}
+
+.theme-heading {
+    display: flex;
+
+    align-items: center;
+
+    gap: 6px;
+}
+
+.fire {
+    font-size: 18px;
+}
+
+/* ==================================================
+   ランキング展開ボタン
+   ★ 今回の重要修正
+================================================== */
+
+.ranking-expand-button {
+    display: block;
+
+    width: 100%;
+
+    border: none;
+
+    background: white;
+
+    color: #777;
+
+    font-size: 22px;
+
+    font-weight: bold;
+
+    padding:
+        10px
+        0
+        8px;
+
+    cursor: pointer;
+
+    line-height: 1;
+
+    text-align: center;
+
+    min-height: 42px;
+}
+
+.ranking-expand-button:hover {
+    background: #f5f5f5;
+
+    color: #555;
+}
+
+.ranking-expand-button:active {
+    background: #eee;
+}
+
+/*
+   値上がり銘柄ランキング専用の展開ボタン
+   必ず10位の直後に表示される
+*/
+
+.gainer-expand-button {
+    display: block;
+
+    width: 100%;
+
+    height: 42px;
+
+    border: none;
+
+    border-top:
+        1px solid
+        #eee;
+
+    background: white;
+
+    color: #777;
+
+    font-size: 22px;
+
+    font-weight: bold;
+
+    line-height: 32px;
+
+    text-align: center;
+
+    cursor: pointer;
+}
+
+.gainer-expand-button:hover {
+    background: #f5f5f5;
+
+    color: #555;
+}
+
+.gainer-expand-button:active {
+    background: #eee;
+}
+
+
+/* ==================================================
+   保有株・資産管理
+================================================== */
+.asset-summary { display:flex; flex-wrap:wrap; gap:8px 18px; padding:10px 12px; margin:8px 0 12px; background:#fff; border-radius:10px; font-size:13px; }
+.asset-summary strong { font-size:16px; }
+.holding-controls { display:inline-flex; align-items:center; gap:4px; margin-left:6px; flex-shrink:0; }
+.holding-controls button { width:25px; height:25px; border:1px solid #ccc; border-radius:6px; background:#fff; font-size:16px; line-height:1; padding:0; cursor:pointer; }
+.holding-controls button:disabled { opacity:.35; cursor:default; }
+.holding-count { min-width:18px; text-align:center; font-weight:700; font-size:12px; }
+.holding-investment { font-size:10px; color:#555; white-space:nowrap; margin-left:3px; }
+.portfolio-legend { display:flex; flex-wrap:wrap; gap:5px; margin-top:10px; }
+.portfolio-legend button { display:inline-flex; align-items:center; gap:4px; border:1px solid #ddd; border-radius:4px; background:#fff; padding:3px 5px; font-size:10px; line-height:1.2; cursor:pointer; color:#333; }
+.portfolio-legend button.active { border-color:#333; background:#f1f1f1; font-weight:700; }
+.portfolio-legend button.dimmed { opacity:.38; }
+.portfolio-legend-swatch { width:9px; height:9px; border-radius:2px; display:inline-block; flex:0 0 9px; }
+.stock-row { flex-wrap:wrap; }
+.portfolio-card .chart-container { height:260px; }
+.portfolio-period { display:flex; gap:7px; margin:8px 0 12px; }
+.portfolio-period button { flex:1; border:1px solid #ccc; background:#fff; border-radius:7px; padding:7px 4px; font-size:12px; }
+.portfolio-period button.active { background:#222; color:#fff; border-color:#222; }
+.portfolio-note { color:#777; font-size:11px; line-height:1.6; margin-top:8px; }
+.profit-row { display:flex; align-items:center; gap:4px; padding:9px 0; border-bottom:1px solid #eee; font-size:13px; }
+.profit-rank { width:22px; color:#777; flex-shrink:0; }
+.profit-name { flex:1; min-width:0; }
+.profit-value { font-weight:bold; white-space:nowrap; }
+.trade-history { font-size:12px; color:#666; max-height:180px; overflow:auto; }
+.portfolio-reasons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:10px}
+.portfolio-reason{display:flex;align-items:center;gap:6px;font-size:12px;min-width:0}
+.portfolio-reason label{white-space:nowrap;font-weight:700}
+.portfolio-reason input{width:100%;min-width:0;border:1px solid #ddd;border-radius:6px;padding:7px;font-size:12px}
+.portfolio-reason .reason-red{color:#d33}.portfolio-reason .reason-green{color:#159447}.portfolio-reason .reason-blue{color:#2878bd}.portfolio-reason .reason-orange{color:#e88920}.portfolio-reason .reason-purple{color:#8b55b5}
+.portfolio-reason-note{font-size:10px;color:#888;margin-top:5px}
+@media(max-width:500px){ .holding-controls { gap:2px; margin-left:3px; } .holding-controls button { width:23px; height:23px; } .stock-name { flex-basis:calc(100% - 90px); } }
+
+
+/* チャート更新日基準の表示切替 */
+.historical-view-toggle{display:block;margin:0 0 7px;padding:7px 12px;border:1px solid #3979a8;border-radius:8px;background:#fff;color:#28658f;font-size:12px;font-weight:700;cursor:pointer}
+.historical-view-toggle.active{background:#28658f;color:#fff}
+.historical-view-note{font-size:10px;color:#777;margin:2px 0 7px;line-height:1.4}
+
+/* PER・PBR・ROE 三角チャート */
+.stock-financial-triangles{display:inline-flex;align-items:flex-start;justify-content:flex-end;gap:2px;flex:0 0 162px;margin:0 4px}
+.financial-triangle-card{width:52px;min-width:0;text-align:center;color:#555;line-height:1.15}
+.financial-triangle-label{display:block;font-size:9px;color:#666;white-space:nowrap;margin-bottom:1px}
+.financial-triangle-svg{display:block;width:51px;height:55px;margin:0 auto;overflow:visible}
+.financial-triangle-values{display:none}
+.financial-triangle-empty{width:51px;height:48px;display:flex;align-items:center;justify-content:center;margin:0 auto;color:#aaa;font-size:10px}
+@media(max-width:500px){
+ .stock-financial-triangles{flex:0 0 156px;gap:0;margin:0 1px}
+ .financial-triangle-card{width:51px}
+ .financial-triangle-svg{width:49px;height:53px}
+ .financial-triangle-empty{width:49px;height:50px}
+ .financial-triangle-values{display:none}
+ .stock-name{flex:1 1 90px}
+}
+
+/* ==================================================
+   スマホ
+================================================== */
+
+@media (max-width: 500px) {
+
+    .container {
+        padding: 12px;
+    }
+
+    .header {
+        margin:
+            -12px
+            -12px
+            18px;
+
+        padding-left: 12px;
+        padding-right: 12px;
+    }
+
+    .card {
+        padding: 14px;
+    }
+
+    .chart-container {
+        height: 300px;
+    }
+
+    .detail-chart {
+        height: 250px;
+    }
+
+    .detail {
+        padding-left: 24px;
+    }
+
+    .ranking-button {
+        padding:
+            13px
+            2px;
+    }
+
+    .ranking-name {
+        font-size: 14px;
+    }
+
+    .rank-movement {
+        min-width: 20px;
+    }
+
+    .stock-rank {
+        width: 26px;
+    }
+
+    .stock-code {
+        width: 48px;
+    }
+
+    .gainer-expand-button {
+        height: 44px;
+
+        font-size: 22px;
+    }
+}
+
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<!-- ==================================================
+     ヘッダー
+================================================== -->
+
+<div class="header">
+
+    <h1>
+        日本株ダッシュボード
+    </h1>
+
+    <button type="button" id="historicalViewToggle" class="historical-view-toggle">
+        チャート更新日を基準に見る
+    </button>
+
+    <div
+        class="updated"
+        id="updated">
+        読み込み中...
+    </div>
+    <div id="historicalViewNote" class="historical-view-note"></div>
+
+    <div id="assetSummary" class="asset-summary">保有資産を読み込み中...</div>
+
+    <div
+        class="period-bar"
+        id="globalPeriodBar">
+
+        <button
+            class="period-button active"
+            data-period="1m">
+            1月
+        </button>
+
+        <button
+            class="period-button"
+            data-period="6m">
+            半年
+        </button>
+
+        <button
+            class="period-button"
+            data-period="5y">
+            5年
+        </button>
+
+    </div>
+
+</div>
+
+
+<!-- ==================================================
+     業界 TOP10
+================================================== -->
+
+<div class="card">
+
+    <h2>
+        業界 TOP10
+    </h2>
+
+    <div class="chart-container">
+
+        <canvas
+            id="industryChart">
+        </canvas>
+
+    </div>
+
+    <div
+        id="industryLegend"
+        class="legend">
+    </div>
+
+</div>
+
+
+<!-- ==================================================
+     業界ランキング
+================================================== -->
+
+<div class="card">
+
+    <h2>
+        業界ランキング
+    </h2>
+
+    <div
+        id="industryRanking">
+    </div>
+
+</div>
+
+
+<!-- ==================================================
+     テーマ TOP10
+================================================== -->
+
+<div class="card">
+
+    <h2 class="theme-heading">
+
+        <span class="fire">
+            🔥
+        </span>
+
+        テーマ TOP10
+
+    </h2>
+
+    <div class="chart-container">
+
+        <canvas
+            id="themeChart">
+        </canvas>
+
+    </div>
+
+    <div
+        id="themeLegend"
+        class="legend">
+    </div>
+
+</div>
+
+
+<!-- ==================================================
+     テーマランキング
+================================================== -->
+
+<div class="card">
+
+    <h2 class="theme-heading">
+
+        <span class="fire">
+            🔥
+        </span>
+
+        テーマランキング
+
+    </h2>
+
+    <div
+        id="themeRanking">
+    </div>
+
+</div>
+
+
+<!-- ==================================================
+     値上がり銘柄ランキング
+================================================== -->
+
+<div class="card">
+
+    <h2 id="gainerTitle">
+        値上がり銘柄 TOP10
+    </h2>
+
+    <div
+        id="stockRanking">
+    </div>
+
+</div>
+
+<div class="card portfolio-card">
+    <h2>保有銘柄のパフォーマンス</h2>
+    <div class="portfolio-period" id="portfolioPeriod">
+        <button data-period="1m" class="active">1か月</button>
+        <button data-period="6m">半年</button>
+        <button data-period="5y">5年</button>
+    </div>
+    <div class="chart-container"><canvas id="portfolioChart"></canvas></div>
+    <div id="portfolioLegend" class="portfolio-legend" aria-label="銘柄別グラフ凡例"></div>
+    <div class="portfolio-note">初回購入時を100%として表示。買いの丸をタップすると色が変わります。×は売却。</div>
+    <div class="portfolio-reasons" id="portfolioReasons">
+        <div class="portfolio-reason"><label class="reason-red">赤：</label><input data-reason="red" placeholder="買い増し理由" /></div>
+        <div class="portfolio-reason"><label class="reason-green">緑：</label><input data-reason="green" placeholder="買い増し理由" /></div>
+        <div class="portfolio-reason"><label class="reason-blue">青：</label><input data-reason="blue" placeholder="買い増し理由" /></div>
+        <div class="portfolio-reason"><label class="reason-orange">オレンジ：</label><input data-reason="orange" placeholder="買い増し理由" /></div>
+        <div class="portfolio-reason"><label class="reason-purple">紫：</label><input data-reason="purple" placeholder="買い増し理由" /></div>
+    </div>
+    <div class="portfolio-reason-note">理由はこのブラウザ内に保存されます。買いの丸をタップして色を割り当ててください。</div>
+</div>
+
+<div class="card">
+    <h2>保有銘柄 損益ランキング</h2>
+    <div id="profitRanking"></div>
+</div>
+
+<div class="card">
+    <h2>売買履歴</h2>
+    <div id="tradeHistory" class="trade-history"></div>
+</div>
+
+</div>
+
+
+<script>
+
+/* ==================================================
+   グローバル
+================================================== */
+
+let DATA = null;
+let ORIGINAL_DATA = null;
+let THREE_MONTH_VIEW_DATA = null;
+let historicalMode = false;
+let historicalBaseDate = null;
+let historicalViewNote = "";
+let financialTriangleSequence = 0;
+
+const HOLDINGS_KEY = "jpStockDashboardHoldingsV1";
+let holdingsState = loadHoldingsState();
+let portfolioChart = null;
+let portfolioPeriod = "1m";
+let portfolioSelectedCode = null;
+
+let selectedPeriod = "1m";
+
+let industryChart = null;
+
+let themeChart = null;
+
+let detailCharts = {};
+
+let detailPeriods = {};
+
+
+/*
+   TOP10グラフ選択状態
+*/
+
+let topChartSelected = {
+    industry: null,
+    theme: null
+};
+
+
+/*
+   業界・テーマ詳細グラフで
+   選択されている銘柄
+*/
+
+let detailStockSelected = {};
+
+
+/* ==================================================
+   値上がり銘柄ランキング展開状態
+   ★ 今回追加
+================================================== */
+
+let gainerVisibleCount = 10;
+
+
+/*
+   業界・テーマランキング展開状態
+*/
+
+let rankingExpanded = {
+    industry: false,
+    theme: false
+};
+
+
+/* ==================================================
+   前営業日終値とのランキング比較
+================================================== */
+
+let previousRankingSnapshot = null;
+
+
+/* ==================================================
+   グラフカラー
+================================================== */
+
+const chartColors = [
+
+    "#e74c3c",
+    "#3498db",
+    "#2ecc71",
+    "#9b59b6",
+    "#f39c12",
+    "#1abc9c",
+    "#e67e22",
+    "#34495e",
+    "#e84393",
+    "#16a085"
+
+];
+
+
+/* ==================================================
+   指定期間のランキングスナップショット
+================================================== */
+
+function buildPeriodRankingSnapshot(
+    dataset,
+    period,
+    usePreviousData = false
+) {
+
+    const result = {
+
+        industries: {},
+        themes: {},
+
+        industryStocks: {},
+        themeStocks: {},
+
+        /*
+           ★ TOP10だけではなく
+           全銘柄ランキングを保存する
+        */
+        gainers: {}
+
+    };
+
+
+    const industries =
+        groupListForPeriod(
+            dataset,
+            "industry",
+            period,
+            usePreviousData
+        );
+
+
+    industries.forEach(
+        (item, index) => {
+
+            result.industries[
+                item.industry
+            ] = index + 1;
+
+        }
+    );
+
+
+    const themes =
+        groupListForPeriod(
+            dataset,
+            "theme",
+            period,
+            usePreviousData
+        );
+
+
+    themes.forEach(
+        (item, index) => {
+
+            result.themes[
+                item.theme
+            ] = index + 1;
+
+        }
+    );
+
+
+    const industryMap =
+        dataset.industry_stocks || {};
+
+
+    Object.keys(industryMap)
+        .forEach(
+            industryName => {
+
+                const stocks =
+                    sortStocksByPeriod(
+                        industryMap[industryName] || [],
+                        period,
+                        usePreviousData
+                    );
+
+
+                result.industryStocks[
+                    industryName
+                ] = {};
+
+
+                stocks.forEach(
+                    (stock, index) => {
+
+                        result.industryStocks[
+                            industryName
+                        ][
+                            stockKey(stock)
+                        ] = index + 1;
+
+                    }
+                );
+
+            }
+        );
+
+
+    const themeMap =
+        dataset.theme_stocks || {};
+
+
+    Object.keys(themeMap)
+        .forEach(
+            themeName => {
+
+                const stocks =
+                    sortStocksByPeriod(
+                        themeMap[themeName] || [],
+                        period,
+                        usePreviousData
+                    );
+
+
+                result.themeStocks[
+                    themeName
+                ] = {};
+
+
+                stocks.forEach(
+                    (stock, index) => {
+
+                        result.themeStocks[
+                            themeName
+                        ][
+                            stockKey(stock)
+                        ] = index + 1;
+
+                    }
+                );
+
+            }
+        );
+
+
+    /*
+       ★ ここが重要
+
+       dataset.top_gainers ではなく
+       約150銘柄全部からランキングを作る
+    */
+
+    const allStocks =
+        getAllStocks(dataset);
+
+
+    const gainers =
+        sortStocksByPeriod(
+            allStocks,
+            period,
+            usePreviousData
+        );
+
+
+    gainers.forEach(
+        (stock, index) => {
+
+            result.gainers[
+                stockKey(stock)
+            ] = index + 1;
+
+        }
+    );
+
+
+    return result;
+}
+
+
+/* ==================================================
+   全銘柄を取得
+   ★ 約150銘柄を業界横断で集める
+================================================== */
+
+function getAllStocks(dataset) {
+
+    const stockMap = new Map();
+
+
+    /*
+       業界に属する全銘柄を取得
+    */
+
+    const industryMap =
+        dataset.industry_stocks || {};
+
+
+    Object.values(industryMap)
+        .forEach(
+            stocks => {
+
+                (stocks || [])
+                    .forEach(
+                        stock => {
+
+                            const key =
+                                stockKey(stock);
+
+                            if (!key) {
+                                return;
+                            }
+
+                            /*
+                               同じ銘柄が複数業界に
+                               登録されていても重複させない
+                            */
+
+                            if (
+                                !stockMap.has(key)
+                            ) {
+
+                                stockMap.set(
+                                    key,
+                                    stock
+                                );
+
+                            }
+
+                        }
+                    );
+
+            }
+        );
+
+
+    /*
+       業界データがない場合でも
+       theme_stocksから拾えるようにする
+    */
+
+    const themeMap =
+        dataset.theme_stocks || {};
+
+
+    Object.values(themeMap)
+        .forEach(
+            stocks => {
+
+                (stocks || [])
+                    .forEach(
+                        stock => {
+
+                            const key =
+                                stockKey(stock);
+
+                            if (!key) {
+                                return;
+                            }
+
+                            if (
+                                !stockMap.has(key)
+                            ) {
+
+                                stockMap.set(
+                                    key,
+                                    stock
+                                );
+
+                            }
+
+                        }
+                    );
+
+            }
+        );
+
+
+    /*
+       top_gainersにしか存在しない銘柄も
+       念のため追加
+    */
+
+    (dataset.top_gainers || [])
+        .forEach(
+            stock => {
+
+                const key =
+                    stockKey(stock);
+
+                if (!key) {
+                    return;
+                }
+
+                if (
+                    !stockMap.has(key)
+                ) {
+
+                    stockMap.set(
+                        key,
+                        stock
+                    );
+
+                }
+
+            }
+        );
+
+
+    return Array.from(
+        stockMap.values()
+    );
+}
+
+
+/* ==================================================
+   銘柄を一意に識別
+================================================== */
+
+function stockKey(stock) {
+
+    if (!stock) {
+        return "";
+    }
+
+
+    return String(
+        stock.code
+        ??
+        stock.name
+        ??
+        ""
+    );
+}
+
+
+/* ==================================================
+   順位変動情報
+================================================== */
+
+function getRankMovement(
+    previousRank,
+    currentRank
+) {
+
+    if (
+        previousRank === null ||
+        previousRank === undefined
+    ) {
+
+        return {
+
+            className:
+                "rank-new",
+
+            text:
+                "NEW"
+
+        };
+
+    }
+
+
+    if (
+        currentRank <
+        previousRank
+    ) {
+
+        return {
+
+            className:
+                "rank-up",
+
+            text:
+                "↑"
+
+        };
+
+    }
+
+
+    if (
+        currentRank >
+        previousRank
+    ) {
+
+        return {
+
+            className:
+                "rank-down",
+
+            text:
+                "↓"
+
+        };
+
+    }
+
+
+    return {
+
+        className:
+            "rank-same",
+
+        text:
+            "→"
+
+    };
+}
+
+
+/* ==================================================
+   順位マークHTML
+================================================== */
+
+function rankMovementHtml(
+    previousRank,
+    currentRank
+) {
+
+    const movement =
+        getRankMovement(
+            previousRank,
+            currentRank
+        );
+
+
+    return `
+        <span
+            class="
+                rank-movement
+                ${movement.className}
+            "
+            title="${
+                previousRank === null ||
+                previousRank === undefined
+                    ? "前回データなし"
+                    : `前回 ${previousRank}位`
+            }">
+
+            ${movement.text}
+
+        </span>
+    `;
+}
+
+
+/* ==================================================
+   日付
+================================================== */
+
+function parseDate(value) {
+
+    if (!value) {
+        return null;
+    }
+
+
+    const text =
+        String(value);
+
+
+    let date =
+        new Date(
+            text +
+            (
+                text.includes("T")
+                    ? ""
+                    : "T00:00:00"
+            )
+        );
+
+
+    if (
+        Number.isNaN(
+            date.getTime()
+        )
+    ) {
+
+        date =
+            new Date(value);
+
+    }
+
+
+    if (
+        Number.isNaN(
+            date.getTime()
+        )
+    ) {
+
+        return null;
+
+    }
+
+
+    return date;
+}
+
+
+/* ==================================================
+   グラフ用日付
+================================================== */
+
+function formatChartDate(
+    value,
+    period
+) {
+
+    const date =
+        parseDate(value);
+
+
+    if (!date) {
+
+        return String(
+            value ?? ""
+        );
+
+    }
+
+
+    const month =
+        date.getMonth() + 1;
+
+    const day =
+        date.getDate();
+
+
+    if (
+        period === "5y"
+    ) {
+
+        const year =
+            String(
+                date.getFullYear()
+            ).slice(-2);
+
+
+        return (
+            year
+            +
+            "/"
+            +
+            month
+        );
+
+    }
+
+
+    return (
+        month
+        +
+        "/"
+        +
+        day
+    );
+}
+
+
+/* ==================================================
+   赤▽＋グレー縦線
+================================================== */
+
+const boundaryPlugin = {
+
+    id:
+        "boundaryMarker",
+
+    afterDraw(
+        chart,
+        args,
+        options
+    ) {
+
+        if (
+            !options ||
+            !options.date
+        ) {
+
+            return;
+
+        }
+
+
+        const labels =
+            chart.data.labels || [];
+
+
+        if (
+            !labels.length
+        ) {
+
+            return;
+
+        }
+
+
+        const targetDate =
+            parseDate(
+                options.date
+            );
+
+
+        if (!targetDate) {
+            return;
+        }
+
+
+        const target =
+            targetDate.getTime();
+
+
+        let index = -1;
+
+        let best =
+            Infinity;
+
+
+        labels.forEach(
+            (
+                label,
+                i
+            ) => {
+
+                const date =
+                    parseDate(label);
+
+
+                if (!date) {
+                    return;
+                }
+
+
+                const diff =
+                    Math.abs(
+                        date.getTime()
+                        -
+                        target
+                    );
+
+
+                if (
+                    diff < best
+                ) {
+
+                    best = diff;
+
+                    index = i;
+
+                }
+
+            }
+        );
+
+
+        if (
+            index < 0
+        ) {
+
+            return;
+
+        }
+
+
+        const x =
+            chart.scales.x
+                .getPixelForValue(
+                    index
+                );
+
+
+        const area =
+            chart.chartArea;
+
+        const ctx =
+            chart.ctx;
+
+
+        ctx.save();
+
+
+        ctx.strokeStyle =
+            "#999";
+
+        ctx.lineWidth = 1;
+
+        ctx.setLineDash([]);
+
+
+        ctx.beginPath();
+
+        ctx.moveTo(
+            x,
+            area.top
+        );
+
+        ctx.lineTo(
+            x,
+            area.bottom
+        );
+
+        ctx.stroke();
+
+
+        const y =
+            area.top + 4;
+
+        const size = 8;
+
+
+        ctx.strokeStyle =
+            "#d33";
+
+        ctx.lineWidth = 2;
+
+        ctx.lineJoin =
+            "round";
+
+
+        ctx.beginPath();
+
+        ctx.moveTo(
+            x - size,
+            y
+        );
+
+        ctx.lineTo(
+            x,
+            y + size
+        );
+
+        ctx.lineTo(
+            x + size,
+            y
+        );
+
+        ctx.stroke();
+
+
+        ctx.restore();
+
+    }
+
+};
+
+
+Chart.register(
+    boundaryPlugin
+);
+
+
+/* ==================================================
+   履歴取得
+================================================== */
+
+function historyOf(
+    stock,
+    period,
+    fixedTo1m = false
+) {
+
+    if (!stock) {
+        return [];
+    }
+
+
+    const p =
+        stock.periods || {};
+
+    // 過去表示では from_1m_6m / from_1m_5y などの
+    // 最新時点を基準に作られた補助履歴を使わず、
+    // buildThreeMonthsAgoViewData が基準日以前に再構築した
+    // 各期間の履歴を使う。これにより基準日より後の日付が混入しない。
+    if (historicalMode) {
+        if (p[period] && Array.isArray(p[period].history)) {
+            return p[period].history;
+        }
+        return Array.isArray(stock.history) ? stock.history : [];
+    }
+
+    if (
+        fixedTo1m &&
+        period === "6m"
+    ) {
+
+        return (
+            p.from_1m_6m &&
+            p.from_1m_6m.history
+        ) || [];
+
+    }
+
+
+    if (
+        fixedTo1m &&
+        period === "5y"
+    ) {
+
+        return (
+            p.from_1m_5y &&
+            p.from_1m_5y.history
+        ) || [];
+
+    }
+
+
+    if (
+        p[period] &&
+        p[period].history
+    ) {
+
+        return p[period].history;
+
+    }
+
+
+    if (
+        stock.history
+    ) {
+
+        return stock.history;
+
+    }
+
+
+    return [];
+}
+
+
+/* ==================================================
+   グラフの最後の値から変化率
+================================================== */
+
+function changeFromHistory(
+    history
+) {
+
+    if (
+        !history ||
+        !history.length
+    ) {
+
+        return null;
+
+    }
+
+
+    const last =
+        Number(
+            history[
+                history.length - 1
+            ].value
+        );
+
+
+    if (
+        !Number.isFinite(last)
+    ) {
+
+        return null;
+
+    }
+
+
+    return last - 100;
+}
+
+
+/* ==================================================
+   ランキング用騰落率
+================================================== */
+
+function rankingChange(
+    stock,
+    period,
+    usePreviousData = false
+) {
+
+    if (!stock) {
+        return null;
+    }
+
+
+    const raw =
+        usePreviousData
+            ? stock.previous_change_percent
+            : stock.change_percent;
+
+
+    const value =
+        Number(raw);
+
+
+    return Number.isFinite(value)
+        ? value
+        : null;
+}
+
+
+/* ==================================================
+   %表示
+================================================== */
+
+function formatPercent(
+    value
+) {
+
+    const n =
+        Number(value);
+
+
+    if (
+        !Number.isFinite(n)
+    ) {
+
+        return "--";
+
+    }
+
+
+    return (
+        n >= 0
+            ? "+"
+            : ""
+    )
+    +
+    n.toFixed(2)
+    +
+    "%";
+}
+
+
+/* ==================================================
+   業界・テーマ平均
+================================================== */
+
+function groupAverageChange(
+    stocks,
+    period,
+    usePreviousData = false
+) {
+
+    const values =
+        (stocks || [])
+            .map(
+                stock =>
+                    rankingChange(
+                        stock,
+                        period,
+                        usePreviousData
+                    )
+            )
+            .filter(
+                value =>
+                    value !== null
+            );
+
+
+    if (
+        !values.length
+    ) {
+
+        return null;
+
+    }
+
+
+    return values.reduce(
+        (a, b) => a + b,
+        0
+    ) / values.length;
+}
+
+
+/* ==================================================
+   業界・テーマ一覧
+================================================== */
+
+function groupListForPeriod(
+    dataset,
+    type,
+    period,
+    usePreviousData = false
+) {
+
+    const map =
+        dataset[
+            type === "industry"
+                ? "industry_stocks"
+                : "theme_stocks"
+        ] || {};
+
+
+    const key =
+        type === "industry"
+            ? "industry"
+            : "theme";
+
+
+    return Object.keys(map)
+
+        .map(
+            name => {
+
+                const stocks =
+                    map[name] || [];
+
+
+                return {
+
+                    [key]:
+                        name,
+
+                    stocks:
+                        stocks,
+
+                    change_percent:
+                        groupAverageChange(
+                            stocks,
+                            period,
+                            usePreviousData
+                        )
+
+                };
+
+            }
+        )
+
+        .sort(
+            (a, b) =>
+                (
+                    b.change_percent ??
+                    -Infinity
+                )
+                -
+                (
+                    a.change_percent ??
+                    -Infinity
+                )
+        );
+}
+
+
+/* ==================================================
+   現在期間の一覧
+================================================== */
+
+function groupList(
+    dataset,
+    type
+) {
+
+    return groupListForPeriod(
+        dataset,
+        type,
+        selectedPeriod
+    );
+}
+
+
+/* ==================================================
+   銘柄を順位順に並べる
+================================================== */
+
+function sortStocksByPeriod(
+    stocks,
+    period,
+    usePreviousData = false
+) {
+
+    return [...(stocks || [])]
+        .sort(
+            (a, b) => {
+
+                const av =
+                    rankingChange(
+                        a,
+                        period,
+                        usePreviousData
+                    );
+
+
+                const bv =
+                    rankingChange(
+                        b,
+                        period,
+                        usePreviousData
+                    );
+
+
+                return (
+                    bv ?? -Infinity
+                )
+                -
+                (
+                    av ?? -Infinity
+                );
+
+            }
+        );
+}
+
+
+/* ==================================================
+   グラフ作成
+================================================== */
+
+function createLineChart(
+    canvas,
+    datasets,
+    labels,
+    markerDate = null,
+    period = "1m"
+) {
+
+    return new Chart(
+        canvas.getContext("2d"),
+        {
+
+            type:
+                "line",
+
+            data: {
+
+                labels:
+                    labels,
+
+                datasets:
+                    datasets
+
+            },
+
+            options: {
+
+                responsive:
+                    true,
+
+                maintainAspectRatio:
+                    false,
+
+                layout: {
+
+                    padding: {
+
+                        left: 0,
+                        right: 4,
+                        top: 2,
+                        bottom: 0
+
+                    }
+
+                },
+
+                interaction: {
+
+                    mode:
+                        "index",
+
+                    intersect:
+                        false
+
+                },
+
+                plugins: {
+
+                    legend: {
+
+                        display:
+                            false
+
+                    },
+
+                    boundaryMarker: {
+
+                        date:
+                            markerDate
+
+                    }
+
+                },
+
+                scales: {
+
+                    y: {
+
+                        title: {
+
+                            display:
+                                false
+
+                        },
+
+                        ticks: {
+
+                            padding:
+                                2
+
+                        }
+
+                    },
+
+                    x: {
+
+                        ticks: {
+
+                            maxRotation:
+                                0,
+
+                            minRotation:
+                                0,
+
+                            autoSkip:
+                                true,
+
+                            maxTicksLimit:
+                                8,
+
+                            callback:
+                                function(
+                                    value,
+                                    index
+                                ) {
+
+                                    const label =
+                                        this.getLabelForValue(
+                                            value
+                                        );
+
+
+                                    return formatChartDate(
+                                        label,
+                                        period
+                                    );
+
+                                }
+
+                        }
+
+                    }
+
+                }
+
+            }
+
+        }
+    );
+}
+
+
+/* ==================================================
+   データセット作成
+================================================== */
+
+function makeDatasets(
+    items,
+    labelFunction,
+    historyGetter
+) {
+
+    const allDates =
+        new Set();
+
+
+    const prepared =
+        (items || [])
+
+            .map(
+                (
+                    item,
+                    index
+                ) => {
+
+                    const history =
+                        historyGetter(
+                            item
+                        );
+
+
+                    history.forEach(
+                        point => {
+
+                            if (
+                                point &&
+                                point.date
+                            ) {
+
+                                allDates.add(
+                                    point.date
+                                );
+
+                            }
+
+                        }
+                    );
+
+
+                    return {
+
+                        item:
+                            item,
+
+                        history:
+                            history,
+
+                        index:
+                            index
+
+                    };
+
+                }
+            );
+
+
+    const labels =
+        Array.from(
+            allDates
+        )
+        .sort(
+            (
+                a,
+                b
+            ) => {
+
+                const da =
+                    parseDate(a);
+
+                const db =
+                    parseDate(b);
+
+
+                if (
+                    !da ||
+                    !db
+                ) {
+
+                    return 0;
+
+                }
+
+
+                return (
+                    da.getTime()
+                    -
+                    db.getTime()
+                );
+
+            }
+        );
+
+
+    const datasets =
+        prepared.map(
+            ({
+                item,
+                history,
+                index
+            }) => {
+
+                const map = {};
+
+
+                history.forEach(
+                    point => {
+
+                        map[
+                            point.date
+                        ] =
+                            point.value;
+
+                    }
+                );
+
+
+                return {
+
+                    label:
+                        labelFunction(
+                            item
+                        ),
+
+                    data:
+                        labels.map(
+                            date =>
+                                map[date]
+                                ??
+                                null
+                        ),
+
+                    borderWidth:
+                        2,
+
+                    pointRadius:
+                        0,
+
+                    tension:
+                        0.2,
+
+                    spanGaps:
+                        true,
+
+                    borderColor:
+                        chartColors[
+                            index %
+                            chartColors.length
+                        ]
+
+                };
+
+            }
+        );
+
+
+    return {
+
+        labels:
+            labels,
+
+        datasets:
+            datasets
+
+    };
+}
+
+
+/* ==================================================
+   境界日
+================================================== */
+
+function getMarkerDate(
+    history,
+    monthsBack
+) {
+
+    if (
+        !history ||
+        !history.length
+    ) {
+
+        return null;
+
+    }
+
+
+    const validDates =
+        history
+            .map(
+                point =>
+                    parseDate(
+                        point.date
+                    )
+            )
+            .filter(
+                date =>
+                    date !== null
+            );
+
+
+    if (
+        !validDates.length
+    ) {
+
+        return null;
+
+    }
+
+
+    const latest =
+        new Date(
+            Math.max(
+                ...validDates.map(
+                    d =>
+                        d.getTime()
+                )
+            )
+        );
+
+
+    latest.setMonth(
+        latest.getMonth()
+        -
+        monthsBack
+    );
+
+
+    const year =
+        latest.getFullYear();
+
+
+    const month =
+        String(
+            latest.getMonth() + 1
+        ).padStart(
+            2,
+            "0"
+        );
+
+
+    const day =
+        String(
+            latest.getDate()
+        ).padStart(
+            2,
+            "0"
+        );
+
+
+    return (
+        year
+        +
+        "-"
+        +
+        month
+        +
+        "-"
+        +
+        day
+    );
+}
+
+
+/* ==================================================
+   TOP10
+================================================== */
+
+function topItems(
+    dataset,
+    type
+) {
+
+    const key =
+        type === "industry"
+            ? "industry"
+            : "theme";
+
+
+    const source =
+        dataset[
+            type === "industry"
+                ? "top_industries"
+                : "top_themes"
+        ]
+        || [];
+
+
+    const groups =
+        groupList(
+            dataset,
+            type
+        );
+
+
+    const byName =
+        new Map(
+            groups.map(
+                item =>
+                    [
+                        item[key],
+                        item
+                    ]
+            )
+        );
+
+
+    return source
+
+        .map(
+            item => {
+
+                const group =
+                    byName.get(
+                        item[key]
+                    );
+
+
+                return group
+                    ? {
+                        ...item,
+                        ...group
+                    }
+                    : item;
+
+            }
+        )
+
+        .sort(
+            (a, b) =>
+                (
+                    b.change_percent ??
+                    -Infinity
+                )
+                -
+                (
+                    a.change_percent ??
+                    -Infinity
+                )
+        )
+
+        .slice(
+            0,
+            10
+        );
+}
+
+
+/* ==================================================
+   TOP10グラフ選択
+================================================== */
+
+function toggleTopDataset(
+    type,
+    index
+) {
+
+    const chart =
+        type === "industry"
+            ? industryChart
+            : themeChart;
+
+
+    if (!chart) {
+        return;
+    }
+
+
+    const current =
+        topChartSelected[type];
+
+
+    if (
+        current === index
+    ) {
+
+        topChartSelected[type] =
+            null;
+
+
+        chart.data.datasets.forEach(
+            (
+                dataset,
+                i
+            ) => {
+
+                chart.setDatasetVisibility(
+                    i,
+                    true
+                );
+
+            }
+        );
+
+    }
+
+    else {
+
+        topChartSelected[type] =
+            index;
+
+
+        chart.data.datasets.forEach(
+            (
+                dataset,
+                i
+            ) => {
+
+                chart.setDatasetVisibility(
+                    i,
+                    i === index
+                );
+
+            }
+        );
+
+    }
+
+
+    chart.update();
+
+
+    updateTopLegendStyle(
+        type
+    );
+}
+
+
+/* ==================================================
+   TOP10凡例
+================================================== */
+
+function updateTopLegendStyle(
+    type
+) {
+
+    const legendId =
+        type === "industry"
+            ? "industryLegend"
+            : "themeLegend";
+
+
+    const container =
+        document.getElementById(
+            legendId
+        );
+
+
+    const selected =
+        topChartSelected[type];
+
+
+    container
+        .querySelectorAll(
+            ".legend-item"
+        )
+        .forEach(
+            (
+                item,
+                index
+            ) => {
+
+                item.classList.toggle(
+                    "selected",
+                    selected === index
+                );
+
+
+                item.classList.toggle(
+                    "dimmed",
+                    selected !== null &&
+                    selected !== index
+                );
+
+            }
+        );
+}
+
+
+/* ==================================================
+   業界・テーマTOP10グラフ
+================================================== */
+
+function renderTopChart(
+    type
+) {
+
+    co
